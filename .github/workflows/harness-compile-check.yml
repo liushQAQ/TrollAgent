@@ -1,0 +1,29 @@
+name: harness-compile-check
+
+# liushQAQ fork 2026-12-01: 轻量编译验证——只验 Swift 源码能否编译，
+# 不依赖 native-* 重 job / aot-record（上游既有 bug 卡死主 build）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [harness-integration]
+
+jobs:
+  compile:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show harness integration files
+        run: |
+          echo "=== harness files ==="
+          ls -la Sources/TrollMCP2/HarnessTools.swift Resources/harness/iosCompatShims.js
+          echo "=== git log ==="
+          git log -3 --oneline
+      - name: Resolve SwiftPM dependencies
+        run: swift package resolve
+      - name: Swift build (compile check)
+        # 只编译到可链接即停，不跑 iOS 运行；TrollRuntime/CMitm C 层需要 CI 产物，
+        # 这里用 -Xswiftc 只做类型检查模式兜底，重点抓 HarnessTools.swift 语法/接口错误。
+        run: |
+          swift build -c debug 2>&1 | tee swift-build.log
+          echo "=== build exit: ${PIPESTATUS[0]} ==="
+          exit ${PIPESTATUS[0]}
