@@ -1545,6 +1545,9 @@ public final class ToolRegistry: ObservableObject {
         // AI 调用某工具前先 tool.describe 读取完整说明（长 summary + parameters + prerequisites）。
         register(ToolDescribeTool())
         register(ToolUnloadTool())
+        // liushQAQ fork 2026-12-01：DSH iOS harness 桥（31 shims / 网关韧性诊断 / 巨魔一键升级）
+        // 注入解密主体（inject.* / app.decrypt / shell.exec）不受影响，此工具只做增量能力。
+        register(HarnessExecTool())
         // v3.1.31: 之前 shell 是 Alpine，访问不到 iOS 文件系统，所以 fs.* 工具加回来了
         // v3.1.46: 现在 shell.exec 已经做了 iOS 原生命令，可以访问 iOS 文件系统了！
         // 删掉 12 个 fs.* 工具 (shell.exec 可以实现）

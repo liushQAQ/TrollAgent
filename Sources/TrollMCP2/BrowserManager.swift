@@ -187,8 +187,53 @@ final class BrowserManager: NSObject, ObservableObject, WKNavigationDelegate {
             ucc.addUserScript(script)
         }
         webView = wv
+        // liushQAQ fork 2026-12-01：若 harness shims 已启用，重建 WebView 时补注
+        if let pending = harnessUserScript,
+           let ucc = wv.configuration.userContentController as? WKUserContentController {
+            ucc.addUserScript(pending)
+        }
         // v4.3.65：编译并注入广告/追踪拦截规则（异步，编译完成后自动 add）
         ensureAdblockRules()
+    }
+
+    // MARK: - DSH Harness shim 注入（liushQAQ fork 2026-12-01）
+    // 31 个 iosCompatShims 经 harness.shims inject 装入，atDocumentStart 注入。
+    private var harnessUserScript: WKUserScript?
+    private var ucc_harness: WKUserContentController? {
+        webView?.configuration.userContentController as? WKUserContentController
+    }
+
+    /// 供 HarnessTools 调用：把 harness shim 脚本装进当前 WebView（主线程）
+    func installHarnessUserScript(_ script: WKUserScript) {
+        let work = {
+            guard let ucc = self.ucc_harness else { return }
+            // 先清旧的再装，避免重复注入导致样式叠加
+            ucc.removeAllUserScripts()
+            // 重新装回 webdriver 隐藏 + JS 错误捕获基础脚本
+            let base = WKUserScript(source: """
+            Object.defineProperty(navigator,'webdriver',{get:()=>undefined});
+            (function(){window.__trollJsErrors=[];window.addEventListener('error',function(e){window.__trollJsErrors.push((e.message||'')+' @ '+(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(window.__trollJsErrors.length>20)window.__trollJsErrors.shift();});})();
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            ucc.addUserScript(base)
+            ucc.addUserScript(script)
+            self.harnessUserScript = script
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+    }
+
+    /// 供 HarnessTools 调用：清掉 harness shim（恢复默认脚本集）
+    func removeHarnessUserScript() {
+        let work = {
+            guard let ucc = self.ucc_harness else { return }
+            ucc.removeAllUserScripts()
+            let base = WKUserScript(source: """
+            Object.defineProperty(navigator,'webdriver',{get:()=>undefined});
+            (function(){window.__trollJsErrors=[];window.addEventListener('error',function(e){window.__trollJsErrors.push((e.message||'')+' @ '+(e.filename||'').split('/').pop()+':'+(e.lineno||''));if(window.__trollJsErrors.length>20)window.__trollJsErrors.shift();});})();
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+            ucc.addUserScript(base)
+            self.harnessUserScript = nil
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
     }
 
     // v4.3.65：编译广告/追踪拦截规则（WKContentRuleList），完成后注入当前 WebView
